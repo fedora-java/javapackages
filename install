@@ -172,6 +172,9 @@ inst_data java-utils/mvn_package.py "${javadir}-utils"
 
 inst_data target/macros.fjava "${rpmmacrodir}"
 
+inst_exec target/bundled.prov "${rpmconfigdir}" bundled.prov
+inst_data target/bundled.attr "${rpmconfigdir}/fileattrs" bundled.attr
+
 inst_data target/abs2rel.1 "${mandir}/man1"
 inst_data target/mvn_alias.7 "${mandir}/man7"
 inst_data target/mvn_artifact.7 "${mandir}/man7"

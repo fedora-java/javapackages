@@ -1,0 +1,105 @@
+#!@{pyinterpreter}
+# Copyright (c) 2026, Red Hat, Inc.
+#
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in the
+#    documentation and/or other materials provided with the
+#    distribution.
+#
+# 3. Neither the name of Red Hat nor the names of its
+#    contributors may be used to endorse or promote products derived
+#    from this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+import sys
+import traceback
+
+import javapackages.common.strutils as Printer
+from javapackages.common.util import kill_parent_process, init_rpmgen, get_logger
+from javapackages.maven.artifact import Artifact
+from javapackages.metadata.metadata import Metadata, MetadataLoadingException
+
+_log = get_logger("bundled.prov")
+
+
+def get_bundled_provides(metadata):
+    provides = set()
+    for artifact in metadata.artifacts:
+        bundled = artifact.properties.get("bundledArtifacts")
+        if not bundled:
+            continue
+        for coordinates in bundled.split(";"):
+            coordinates = coordinates.strip()
+            if not coordinates:
+                continue
+            try:
+                dependency = Artifact.from_mvn_str(coordinates)
+            except Exception as e:
+                _log.warning("Invalid bundled artifact coordinates {coordinates}: {error}"
+                             .format(coordinates=coordinates, error=e))
+                continue
+            mvn_str = Printer.get_mvn_str(dependency.groupId,
+                                          dependency.artifactId,
+                                          ext=dependency.extension,
+                                          cla=dependency.classifier)
+            provide = "bundled(mvn({mvn_str}))".format(mvn_str=mvn_str)
+            if dependency.version:
+                provide += " = " + Printer._sanitize_version(dependency.version)
+            provides.add(provide)
+    return provides
+
+
+class TagBuilder:
+    def __init__(self, filelist=None):
+        if filelist is None:
+            filelist = sys.stdin
+        paths = [line.rstrip() for line in filelist.readlines()]
+        _log.info("input: {fl}".format(fl=paths))
+
+        provides = set()
+        for path in paths:
+            try:
+                metadata = Metadata.create_from_file(path)
+            except MetadataLoadingException:
+                continue
+            provides.update(get_bundled_provides(metadata))
+
+        if provides:
+            _log.info(", ".join(sorted(provides)))
+            print('\n'.join(sorted(provides)))
+
+
+if __name__ == "__main__":
+    rpmconf = None
+    try:
+        rpmconf = init_rpmgen(sys.argv)
+        builder = TagBuilder()
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        kill_parent_process(rpmconf)
+
+
+# Local Variables:
+# mode: Python
+# End:
+# vi: ft=python
